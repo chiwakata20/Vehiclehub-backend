@@ -1,134 +1,164 @@
 const express = require("express");
+const { isObjectIdOrHexString } = require("mongoose");
 const router = express.Router();
 
-const {
-  VehicleListing,
-  validateVehicleListing,
-} = require("../models/vehicleListing");
-
-const { Vehicle } = require("../models/vehicle");
+const { VehicleListing, validateVehicleListing } = require("../models/vehicleListing");
+const { Vehicle, validate: validateVehicle } = require("../models/vehicle");
+const { Category } = require("../models/category");
 const { User } = require("../models/user");
-const upload = require("../middleware/uploads");
+const auth = require("../middleware/auth");
+const dealer = require("../middleware/dealer");
+const {
+  maxImages, maxImageBytes, extensions, authorizePhoto, verifyPhotos,
+} = require("../middleware/listingPhotos");
 
+const vehicleFields = "brand model category year engine_type transmission fuel_type seats images";
+const dealerFields = "name email role";
 
-// GET all vehicle listings
 router.get("/", async (req, res) => {
-  const listings = await VehicleListing.find()
-    .populate("vehicle_id", "brand model year engine_type transmission fuel_type seats")
-    .populate("dealer_id", "name email role")
+  const filter = req.query.status === "approved" ? { status: "approved" } : {};
+  const listings = await VehicleListing.find(filter)
+    .populate("vehicle_id", vehicleFields)
+    .populate("dealer_id", dealerFields)
     .sort("-created_at");
-
   res.send(listings);
 });
 
-
-// GET one vehicle listing by ID
 router.get("/:id", async (req, res) => {
   const listing = await VehicleListing.findById(req.params.id)
-    .populate("vehicle_id", 
-      "brand model year engine_type transmission fuel_type seats images")
-    .populate("dealer_id", "name email role");
-
-  if (!listing) {
-    return res.status(404).send("Vehicle listing with the given ID was not found.");
-  }
-
+    .populate("vehicle_id", vehicleFields)
+    .populate("dealer_id", dealerFields);
+  if (!listing) return res.status(404).send("Vehicle listing was not found.");
   res.send(listing);
 });
 
-
-router.post("/",upload.array("images", 5), async (req, res) => {
-  const { error } = validateVehicleListing(req.body);
-  if (error) return res.status(400).send(error.details[0].message);
-
-  const vehicle = await Vehicle.findById(req.body.vehicle_id);
-  if (!vehicle) return res.status(400).send("Invalid vehicle ID.");
-
-  const dealer = await User.findById(req.body.dealer_id);
-  if (!dealer) return res.status(400).send("Invalid dealer ID.");
-
-  if (dealer.role !== "dealer") {
-    return res.status(400).send("The selected user is not a dealer.");
-
+router.post("/photo-tokens", auth, dealer, async (req, res) => {
+  const photos = req.body?.photos;
+  if (!Array.isArray(photos) || photos.length < 1 || photos.length > maxImages) {
+    return res.status(400).send("Choose one to five vehicle photos.");
+  }
+  if (photos.some((photo) => !extensions.has(photo?.contentType))) {
+    return res.status(400).send("Choose JPEG, PNG, or WebP photos.");
+  }
+  if (photos.some((photo) => !Number.isInteger(photo.size) || photo.size < 1 || photo.size > maxImageBytes)) {
+    return res.status(400).send("Each photo must be 3 MB or smaller and cannot be empty.");
   }
 
-  const imagePaths = req.files.map((file) => {
-    return `/uploads/vehicles/${file.filename}`;
-  });
-
-  const listing = new VehicleListing({
-    vehicle_id: req.body.vehicle_id,
-    dealer_id: req.body.dealer_id,
-    mileage: req.body.mileage,
-    price: req.body.price,
-    color: req.body.color,
-    location: req.body.location,
-    description: req.body.description,
-    status: req.body.status,
-    images: imagePaths,
-  });
-
-  await listing.save();
-
-  res.status(201).send(listing);
+  const uploads = await Promise.all(
+    photos.map((photo) => authorizePhoto(req.dealerId, photo.contentType))
+  );
+  res.set("Cache-Control", "no-store").send(uploads);
 });
 
-
-// UPDATE vehicle listing
-router.put("/:id", async (req, res) => {
-  const { error } = validateVehicleListing(req.body);
-
-  if (error) {
-    return res.status(400).send(error.details[0].message);
+router.post("/", auth, dealer, async (req, res) => {
+  if (!req.is("application/json")) {
+    return res.status(415).send("Send listing details and photo references as JSON.");
+  }
+  const { error, value } = validateVehicleListing(req.body);
+  if (error) return res.status(400).send(error.details[0].message);
+  if (value.dealer_id && value.dealer_id !== req.dealerId) {
+    return res.status(403).send("You can only create listings for your own account.");
+  }
+  if (!value.images?.length) {
+    return res.status(400).send("Provide at least one uploaded photo.");
   }
 
-  const vehicle = await Vehicle.findById(req.body.vehicle_id);
-
-  if (!vehicle) {
+  let vehicleData;
+  if (value.vehicle) {
+    const { error, value: details } = validateVehicle(value.vehicle);
+    if (error) return res.status(400).send(error.details[0].message);
+    const { categoryId, images, ...specifications } = details;
+    const category = await Category.findById(categoryId);
+    if (!category) return res.status(400).send("Invalid category.");
+    vehicleData = { ...specifications, category: { _id: category._id, name: category.name } };
+  } else if (!await Vehicle.exists({ _id: value.vehicle_id })) {
     return res.status(400).send("Invalid vehicle ID.");
   }
 
-  const dealer = await User.findById(req.body.dealer_id);
+  const images = await verifyPhotos(req.dealerId, value.images);
+  if (!images) return res.status(400).send("Every photo must be uploaded by your dealer account.");
 
-  if (!dealer) {
-    return res.status(400).send("Invalid dealer ID.");
+  const listing = new VehicleListing({
+    vehicle_id: value.vehicle_id,
+    dealer_id: req.dealerId,
+    mileage: value.mileage,
+    price: value.price,
+    color: value.color,
+    location: value.location,
+    description: value.description,
+    images,
+  });
+
+  if (vehicleData) {
+    await Vehicle.db.transaction(async (session) => {
+      const vehicle = new Vehicle({ ...vehicleData, images });
+      await vehicle.save({ session });
+      listing.vehicle_id = vehicle._id;
+      await listing.save({ session });
+    });
+  } else {
+    await listing.save();
+  }
+  return res.status(201).send(listing);
+});
+
+router.put("/:id", auth, dealer, async (req, res) => {
+  if (!isObjectIdOrHexString(req.params.id)) return res.status(404).send("Vehicle listing was not found.");
+  const { error, value } = validateVehicleListing(req.body);
+  if (error) return res.status(400).send(error.details[0].message);
+  if (value.dealer_id && value.dealer_id !== req.dealerId) {
+    return res.status(403).send("You can only edit your own listings.");
+  }
+  if (!value.vehicle_id || !await Vehicle.exists({ _id: value.vehicle_id })) {
+    return res.status(400).send("Invalid vehicle ID.");
   }
 
-  if (dealer.role !== "dealer") {
-    return res.status(400).send("The selected user is not a dealer.");
+  const updates = {
+    vehicle_id: value.vehicle_id,
+    mileage: value.mileage,
+    price: value.price,
+    color: value.color,
+    location: value.location,
+    description: value.description,
+    status: value.status === "sold" ? "sold" : "pending",
+  };
+  if (value.images?.length) {
+    updates.images = await verifyPhotos(req.dealerId, value.images);
+    if (!updates.images) return res.status(400).send("Every photo must be uploaded by your dealer account.");
   }
 
-  const listing = await VehicleListing.findByIdAndUpdate(
-    req.params.id,
-    {
-      vehicle_id: req.body.vehicle_id,
-      dealer_id: req.body.dealer_id,
-      mileage: req.body.mileage,
-      price: req.body.price,
-      color: req.body.color,
-      location: req.body.location,
-      description: req.body.description,
-      status: req.body.status,
-    },
-    { returnDocument: "after" }
+  const listing = await VehicleListing.findOneAndUpdate(
+    { _id: req.params.id, dealer_id: req.dealerId },
+    updates,
+    { returnDocument: "after", runValidators: true }
   );
-
-  if (!listing) {
-    return res.status(404).send("Vehicle listing with the given ID was not found.");
-  }
-
+  if (!listing) return res.status(404).send("Vehicle listing was not found.");
   res.send(listing);
 });
 
-
-// DELETE vehicle listing
-router.delete("/:id", async (req, res) => {
-  const listing = await VehicleListing.findByIdAndDelete(req.params.id);
-
-  if (!listing) {
-    return res.status(404).send("Vehicle listing with the given ID was not found.");
+router.patch("/:id/status", auth, async (req, res) => {
+  if (!isObjectIdOrHexString(req.user?._id) ||
+      (await User.findById(req.user._id))?.role !== "admin") {
+    return res.status(403).send("An administrator account is required.");
   }
+  if (!isObjectIdOrHexString(req.params.id)) {
+    return res.status(404).send("Vehicle listing was not found.");
+  }
+  const status = req.body?.status;
+  if (!["pending", "approved", "rejected", "sold"].includes(status)) {
+    return res.status(400).send("Invalid listing status.");
+  }
+  const listing = await VehicleListing.findByIdAndUpdate(
+    req.params.id, { status }, { returnDocument: "after", runValidators: true }
+  );
+  if (!listing) return res.status(404).send("Vehicle listing was not found.");
+  res.send(listing);
+});
 
+router.delete("/:id", auth, dealer, async (req, res) => {
+  if (!isObjectIdOrHexString(req.params.id)) return res.status(404).send("Vehicle listing was not found.");
+  const listing = await VehicleListing.findOneAndDelete({ _id: req.params.id, dealer_id: req.dealerId });
+  if (!listing) return res.status(404).send("Vehicle listing was not found.");
   res.send(listing);
 });
 

@@ -31,6 +31,9 @@ router.get("/:id", async (req, res) => {
 router.post("/", async (req, res) => {
   const { error, value } = validate(req.body ?? {});
   if (error) return res.status(400).send(error.details[0].message);
+  if (value.role !== "customer") {
+    return res.status(403).send("Public registration is available for customer accounts.");
+  }
 
   let user = await User.findOne({ email: value.email });
   if (user) return res.status(400).send("User already registered.");

@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Joi = require("joi");
+const { maxImages } = require("../middleware/listingPhotos");
 
 const vehicleListingSchema = new mongoose.Schema({
   vehicle_id: {
@@ -69,6 +70,13 @@ const vehicleListingSchema = new mongoose.Schema({
   },
 });
 
+vehicleListingSchema.set("toJSON", {
+  transform(doc, listing) {
+    listing.primaryImage = listing.images?.[0] ?? listing.vehicle_id?.images?.[0] ?? null;
+    return listing;
+  },
+});
+
 const VehicleListing = mongoose.model(
   "VehicleListing",
   vehicleListingSchema
@@ -76,9 +84,11 @@ const VehicleListing = mongoose.model(
 
 function validateVehicleListing(listing) {
   const schema = Joi.object({
-    vehicle_id: Joi.objectId().required(),
+    vehicle_id: Joi.objectId(),
+    vehicle: Joi.object(),
 
-    dealer_id: Joi.objectId().required(),
+    dealer_id: Joi.objectId(),
+    images: Joi.array().items(Joi.string().max(160)).max(maxImages).unique(),
 
     mileage: Joi.number().min(0).required(),
 
@@ -98,7 +108,7 @@ function validateVehicleListing(listing) {
     ),
 
     created_at: Joi.date(),
-  });
+  }).xor("vehicle_id", "vehicle");
 
   return schema.validate(listing);
 }
