@@ -57,6 +57,12 @@ createdAt: {
   }
 });
 
+vehicleSchema.set('toJSON', {
+  transform(doc, result) {
+    result.primaryImage = result.images?.[0] ?? null;
+    return result;
+  }
+});
 
 const Vehicle = mongoose.model('Vehicle', vehicleSchema);
 
