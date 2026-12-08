@@ -3,6 +3,10 @@ const Joi = require('joi');
 const {categorySchema} = require('./category');
 
 const vehicleSchema = new mongoose.Schema({
+  dealer_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
   brand: {
     type: String,
     required: true,

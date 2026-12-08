@@ -91,7 +91,7 @@ router.post("/", auth, dealer, async (req, res) => {
 
   if (vehicleData) {
     await Vehicle.db.transaction(async (session) => {
-      const vehicle = new Vehicle({ ...vehicleData, images });
+      const vehicle = new Vehicle({ ...vehicleData, images, dealer_id: req.dealerId });
       await vehicle.save({ session });
       listing.vehicle_id = vehicle._id;
       await listing.save({ session });

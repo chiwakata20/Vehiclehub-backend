@@ -3,6 +3,9 @@ const router = express.Router();
 
 const { Vehicle, validate } = require("../models/vehicle");
 const { Category } = require("../models/category");
+const { isObjectIdOrHexString } = require("mongoose");
+const auth = require("../middleware/auth");
+const dealer = require("../middleware/dealer");
 const { upload, uploadVehiclePhoto } = require("../middleware/vehicleUploads");
 
 router.get("/", async (req, res) => {
@@ -31,6 +34,10 @@ async function saveVehicle(req, res) {
   }
 
   const isUpdate = req.method === "PUT";
+  const ownedVehicle = { _id: req.params.id, dealer_id: req.dealerId };
+  if (isUpdate && (!isObjectIdOrHexString(req.params.id) || !await Vehicle.exists(ownedVehicle))) {
+    return res.status(404).send("Vehicle with the given ID was not found.");
+  }
   const files = req.files ?? [];
   if (!isUpdate && files.length === 0) {
     return res.status(400).send("Please upload at least one vehicle image.");
@@ -49,10 +56,10 @@ async function saveVehicle(req, res) {
     }
 
     const vehicle = isUpdate
-      ? await Vehicle.findByIdAndUpdate(req.params.id, vehicleData, {
+      ? await Vehicle.findOneAndUpdate(ownedVehicle, vehicleData, {
           returnDocument: "after",
         })
-      : await Vehicle.create(vehicleData);
+      : await Vehicle.create({ ...vehicleData, dealer_id: req.dealerId });
 
     if (!vehicle) {
       await cleanUpPhotos(imageUrls);
@@ -77,11 +84,14 @@ async function cleanUpPhotos(imageUrls) {
   }
 }
 
-router.post("/", upload, saveVehicle);
-router.put("/:id", upload, saveVehicle);
+router.post("/", auth, dealer, upload, saveVehicle);
+router.put("/:id", auth, dealer, upload, saveVehicle);
 
-router.delete("/:id", async (req, res) => {
-  const vehicle = await Vehicle.findByIdAndDelete(req.params.id);
+router.delete("/:id", auth, dealer, async (req, res) => {
+  if (!isObjectIdOrHexString(req.params.id)) {
+    return res.status(404).send("Vehicle with the given ID was not found.");
+  }
+  const vehicle = await Vehicle.findOneAndDelete({ _id: req.params.id, dealer_id: req.dealerId });
   if (!vehicle) {
     return res.status(404).send("Vehicle with the given ID was not found.");
   }

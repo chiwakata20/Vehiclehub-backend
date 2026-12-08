@@ -55,7 +55,7 @@ const validateVehicleHire = (vehicleHire) => {
   const schema = Joi.object({
     vehicle_id: Joi.objectId().required(),
 
-    dealer_id: Joi.objectId().required(),
+    dealer_id: Joi.string().hex().length(24),
 
     price_per_day: Joi.number().min(1).required(),
 
