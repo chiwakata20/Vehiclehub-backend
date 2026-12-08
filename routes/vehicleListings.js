@@ -59,11 +59,8 @@ router.post("/", auth, dealer, async (req, res) => {
   if (value.dealer_id && value.dealer_id !== req.dealerId) {
     return res.status(403).send("You can only create listings for your own account.");
   }
-  if (!value.images?.length) {
-    return res.status(400).send("Provide at least one uploaded photo.");
-  }
-
   let vehicleData;
+  let savedFrontPhoto;
   if (value.vehicle) {
     const { error, value: details } = validateVehicle(value.vehicle);
     if (error) return res.status(400).send(error.details[0].message);
@@ -71,11 +68,16 @@ router.post("/", auth, dealer, async (req, res) => {
     const category = await Category.findById(categoryId);
     if (!category) return res.status(400).send("Invalid category.");
     vehicleData = { ...specifications, category: { _id: category._id, name: category.name } };
-  } else if (!await Vehicle.exists({ _id: value.vehicle_id })) {
-    return res.status(400).send("Invalid vehicle ID.");
+  } else {
+    const vehicle = await Vehicle.findOne({ _id: value.vehicle_id, dealer_id: req.dealerId }).select("images");
+    if (!vehicle) return res.status(403).send("You can only list a vehicle you own.");
+    savedFrontPhoto = vehicle.images?.[0];
   }
 
-  const images = await verifyPhotos(req.dealerId, value.images);
+  if (!value.images?.length && (typeof savedFrontPhoto !== "string" || !savedFrontPhoto.startsWith("https://"))) {
+    return res.status(400).send("Add a front photo to the vehicle before listing it.");
+  }
+  const images = value.images?.length ? await verifyPhotos(req.dealerId, value.images) : [savedFrontPhoto];
   if (!images) return res.status(400).send("Every photo must be uploaded by your dealer account.");
 
   const listing = new VehicleListing({
