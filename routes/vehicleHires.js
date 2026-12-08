@@ -30,22 +30,22 @@ router.get("/:id", async (req, res) => {
   res.send(vehicleHire);
 });
 
-async function saveHire(req, res) {
+async function validateHireInput(req, res, next) {
   const { error, value } = validate(req.body);
   if (error) return res.status(400).send(error.details[0].message);
-  if (!value || !isObjectIdOrHexString(value.vehicle_id)) {
-    return res.status(400).send("Invalid vehicle ID.");
-  }
   if (value.dealer_id && value.dealer_id.toLowerCase() !== req.dealerId) {
     return res.status(403).send("You can only save hire listings for your own account.");
   }
   const vehicle = await Vehicle.findById(value.vehicle_id).select("dealer_id");
   if (!vehicle) return res.status(400).send("Invalid vehicle ID.");
-  if (vehicle.dealer_id?.toString() !== req.dealerId) {
+  if (!vehicle.dealer_id) {
+    return res.status(403).send("This vehicle has no recorded dealer. Verify its ownership before listing it for hire.");
+  }
+  if (vehicle.dealer_id.toString() !== req.dealerId) {
     return res.status(403).send("You can only list a vehicle you own for hire.");
   }
 
-  const hireData = {
+  res.locals.hireData = {
     vehicle_id: value.vehicle_id,
     dealer_id: req.dealerId,
     price_per_day: value.price_per_day,
@@ -53,13 +53,18 @@ async function saveHire(req, res) {
     availability: value.availability,
     description: value.description,
   };
-  if (req.method === "POST") {
-    return res.status(201).send(await VehicleHire.create(hireData));
-  }
+  next();
+}
 
+router.post("/", auth, dealer, validateHireInput, async (req, res) => {
+  const vehicleHire = await VehicleHire.create(res.locals.hireData);
+  res.status(201).send(vehicleHire);
+});
+
+router.put("/:id", auth, dealer, validateHireId, validateHireInput, async (req, res) => {
   const vehicleHire = await VehicleHire.findOneAndUpdate(
     { _id: req.params.id, dealer_id: req.dealerId },
-    hireData,
+    res.locals.hireData,
     { returnDocument: "after", runValidators: true }
   );
 
@@ -68,7 +73,7 @@ async function saveHire(req, res) {
   }
 
   res.send(vehicleHire);
-}
+});
 
 function validateHireId(req, res, next) {
   if (!isObjectIdOrHexString(req.params.id)) {
@@ -76,9 +81,6 @@ function validateHireId(req, res, next) {
   }
   next();
 }
-
-router.post("/", auth, dealer, saveHire);
-router.put("/:id", auth, dealer, validateHireId, saveHire);
 
 // DELETE vehicle hire listing
 router.delete("/:id", auth, dealer, validateHireId, async (req, res) => {

@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
 const Joi = require("joi");
 
+const availabilityOptions = ["available", "not_available", "booked", "maintenance"];
+
 
 const vehicleHireSchema = new mongoose.Schema({
   vehicle_id: {
@@ -31,7 +33,7 @@ const vehicleHireSchema = new mongoose.Schema({
 
   availability: {
     type: String,
-    enum: ["available", "not_available", "booked", "maintenance"],
+    enum: availabilityOptions,
     default: "available",
   },
 
@@ -51,30 +53,19 @@ const vehicleHireSchema = new mongoose.Schema({
 
 const VehicleHire = mongoose.model("VehicleHire", vehicleHireSchema);
 
-const validateVehicleHire = (vehicleHire) => {
-  const schema = Joi.object({
-    vehicle_id: Joi.objectId().required(),
+const objectId = Joi.string().pattern(/^[0-9a-f]{24}$/i, "MongoDB ObjectId");
+const hireRequestSchema = Joi.object({
+  vehicle_id: objectId.required(),
+  dealer_id: objectId,
+  price_per_day: Joi.number().min(1).required(),
+  location: Joi.string().trim().min(2).max(100).required(),
+  availability: Joi.string().valid(...availabilityOptions),
+  description: Joi.string().trim().min(10).max(1000).required(),
+  created_at: Joi.date(),
+}).required();
 
-    dealer_id: Joi.string().hex().length(24),
-
-    price_per_day: Joi.number().min(1).required(),
-
-    location: Joi.string().min(2).max(100).required(),
-
-    availability: Joi.string().valid(
-      "available",
-      "not_available",
-      "booked",
-      "maintenance"
-    ),
-
-    description: Joi.string().min(10).max(1000).required(),
-
-    created_at: Joi.date(),
-  });
-
-  return schema.validate(vehicleHire);
-};
-
+function validateVehicleHire(vehicleHire) {
+  return hireRequestSchema.validate(vehicleHire);
+}
 exports.VehicleHire = VehicleHire;
 exports.validate = validateVehicleHire;
