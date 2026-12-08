@@ -4,6 +4,7 @@ const users = require("../routes/users");
 const profiles = require("../routes/profiles");
 const addresses = require("../routes/addresses");
 const auth = require("../routes/auth");
+const admin = require("../routes/admin");
 const Joi = require("joi");
 const vehicles = require("../routes/vehicles");
 const carts = require("../routes/carts");
@@ -31,6 +32,7 @@ module.exports = function (app) {
   app.use("/api/profiles", profiles);
   app.use("/api/addresses", addresses);
   app.use("/api/auth", auth);
+  app.use("/api/admin", admin);
   app.use("/api/spareParts", spareParts);
   app.use("/api/vehicles", vehicles);
   app.use("/api/carts", carts);

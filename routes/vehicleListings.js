@@ -5,7 +5,8 @@ const router = express.Router();
 const { VehicleListing, validateVehicleListing } = require("../models/vehicleListing");
 const { Vehicle, validate: validateVehicle } = require("../models/vehicle");
 const { Category } = require("../models/category");
-const { User } = require("../models/user");
+const admin = require("../middleware/admin");
+const { updateVehicleListingStatus } = require("./updateVehicleListingStatus");
 const auth = require("../middleware/auth");
 const dealer = require("../middleware/dealer");
 const {
@@ -138,24 +139,7 @@ router.put("/:id", auth, dealer, async (req, res) => {
   res.send(listing);
 });
 
-router.patch("/:id/status", auth, async (req, res) => {
-  if (!isObjectIdOrHexString(req.user?._id) ||
-      (await User.findById(req.user._id))?.role !== "admin") {
-    return res.status(403).send("An administrator account is required.");
-  }
-  if (!isObjectIdOrHexString(req.params.id)) {
-    return res.status(404).send("Vehicle listing was not found.");
-  }
-  const status = req.body?.status;
-  if (!["pending", "approved", "rejected", "sold"].includes(status)) {
-    return res.status(400).send("Invalid listing status.");
-  }
-  const listing = await VehicleListing.findByIdAndUpdate(
-    req.params.id, { status }, { returnDocument: "after", runValidators: true }
-  );
-  if (!listing) return res.status(404).send("Vehicle listing was not found.");
-  res.send(listing);
-});
+router.patch("/:id/status", auth, admin, updateVehicleListingStatus);
 
 router.delete("/:id", auth, dealer, async (req, res) => {
   if (!isObjectIdOrHexString(req.params.id)) return res.status(404).send("Vehicle listing was not found.");
