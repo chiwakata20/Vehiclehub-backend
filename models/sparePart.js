@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const Joi = require("joi");
+const { maxImages } = require("../middleware/listingPhotos");
 
 const sparePartSchema = new mongoose.Schema({
   dealer_id: {
@@ -74,11 +75,12 @@ const SparePart = mongoose.model("SparePart", sparePartSchema);
 
 const validateSparePart = (sparePart) => {
   const schema = Joi.object({
-    dealer_id: Joi.objectId().required(),
+    dealer_id: Joi.string().hex().length(24),
+    images: Joi.array().items(Joi.string().max(160)).min(1).max(maxImages).unique(),
 
     name: Joi.string().min(2).max(100).required(),
 
-    category_id: Joi.objectId().required(),
+    category_id: Joi.string().hex().length(24).required(),
 
     brand: Joi.string().min(2).max(100).required(),
 

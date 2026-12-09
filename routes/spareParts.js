@@ -2,9 +2,15 @@ const express = require("express");
 const router = express.Router();
 
 const { SparePart, validate } = require("../models/sparePart");
-const { User } = require("../models/user");
+const { isObjectIdOrHexString } = require("mongoose");
+const auth = require("../middleware/auth");
+const dealer = require("../middleware/dealer");
 const { Category } = require("../models/category");
-const upload = require("../middleware/sparePartUploads");
+const { verifyPhotos } = require("../middleware/listingPhotos");
+const dealerPhotoUploads = require("./dealerPhotoUploads");
+
+const photoDirectory = "spare-parts";
+router.use(dealerPhotoUploads(photoDirectory));
 
 
 // GET all spare parts
@@ -33,108 +39,45 @@ router.get("/:id", async (req, res) => {
 });
 
 
-// CREATE spare part
-router.post("/", upload.array("images", 5), async (req, res) => {
-  const { error } = validate(req.body);
 
-  if (error) {
-    return res.status(400).send(error.details[0].message);
+async function saveSparePart(req, res) {
+  if (!req.is("application/json")) {
+    return res.status(415).send("Send spare part details and photo references as JSON.");
+  }
+  const { error, value } = validate(req.body ?? {});
+  if (error) return res.status(400).send(error.details[0].message);
+
+  const { dealer_id, images, created_at, ...data } = value;
+  if (dealer_id && dealer_id.toLowerCase() !== req.dealerId) {
+    return res.status(403).send("You can only save spare parts for your own account.");
   }
 
-  if (!req.files || req.files.length === 0) {
-    return res.status(400).send("Please upload at least one spare part image.");
-  }
-
-  const dealer = await User.findById(req.body.dealer_id);
-
-  if (!dealer) {
-    return res.status(400).send("Invalid dealer ID.");
-  }
-
-  if (dealer.role !== "dealer") {
-    return res.status(400).send("The selected user is not a dealer.");
-  }
-
-  const category = await Category.findById(req.body.category_id);
-
-  if (!category) {
-    return res.status(400).send("Invalid category ID.");
-  }
-
-
-  const imagePaths = req.files.map((file) => {
-    return `/uploads/spareParts/${file.filename}`;
-  });
-
-  const sparePart = new SparePart({
-    dealer_id: req.body.dealer_id,
-    name: req.body.name,
-    category_id: req.body.category_id,
-    brand: req.body.brand,
-    condition_type: req.body.condition_type,
-    price: req.body.price,
-    stock: req.body.stock,
-    description: req.body.description,
-    images: imagePaths,
-  });
-
-  await sparePart.save();
-
-  res.status(201).send(sparePart);
-});
-
-
-// UPDATE spare part
-router.put("/:id",upload.array("images", 5), async (req, res) => {
-  const { error } = validate(req.body);
-
-  if (error) {
-    return res.status(400).send(error.details[0].message);
-  }
-
-  const dealer = await User.findById(req.body.dealer_id);
-
-  if (!dealer) {
-    return res.status(400).send("Invalid dealer ID.");
-  }
-
-  if (dealer.role !== "dealer") {
-    return res.status(400).send("The selected user is not a dealer.");
-  }
-
-  const category = await Category.findById(req.body.category_id);
-
-  if (!category) {
-    return res.status(400).send("Invalid category ID.");
-  }
-
-  const sparePart = await SparePart.findByIdAndUpdate(
-    req.params.id,
-    {
-      dealer_id: req.body.dealer_id,
-      name: req.body.name,
-      category_id: req.body.category_id,
-      brand: req.body.brand,
-      condition_type: req.body.condition_type,
-      price: req.body.price,
-      stock: req.body.stock,
-      description: req.body.description,
-    },
-    { returnDocument: "after" }
-  );
-
-    if (req.files && req.files.length > 0) {
-    updateData.images = req.files.map((file) => {
-      return `/uploads/spareParts/${file.filename}`;
-    });
-  }
-
-  if (!sparePart) {
+  const isUpdate = req.method === "PUT";
+  if (isUpdate && !isObjectIdOrHexString(req.params.id)) {
     return res.status(404).send("Spare part with the given ID was not found.");
   }
+  if (!isUpdate && !images) {
+    return res.status(400).send("Please upload at least one spare part image.");
+  }
+  if (!await Category.exists({ _id: data.category_id })) {
+    return res.status(400).send("Invalid category ID.");
+  }
+  if (images) {
+    data.images = await verifyPhotos(req.dealerId, images, photoDirectory);
+    if (!data.images) return res.status(400).send("Every photo must be uploaded by your dealer account.");
+  }
 
-  res.send(sparePart);
-});
+  const sparePart = isUpdate
+    ? await SparePart.findOneAndUpdate({ _id: req.params.id, dealer_id: req.dealerId }, data, {
+        returnDocument: "after", runValidators: true,
+      })
+    : await SparePart.create({ ...data, dealer_id: req.dealerId });
+  if (!sparePart) return res.status(404).send("Spare part with the given ID was not found.");
+  res.status(isUpdate ? 200 : 201).send(sparePart);
+}
+
+router.post("/", auth, dealer, saveSparePart);
+router.put("/:id", auth, dealer, saveSparePart);
 
 // DELETE spare part
 router.delete("/:id", async (req, res) => {

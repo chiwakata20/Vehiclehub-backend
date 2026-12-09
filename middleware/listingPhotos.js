@@ -8,13 +8,13 @@ const extensions = new Map([
   ["image/webp", "webp"],
 ]);
 
-function photoPathname(dealerId, contentType) {
-  return `vehicle-listings/${dealerId}/${randomUUID()}.${extensions.get(contentType)}`;
+function photoPathname(dealerId, contentType, directory) {
+  return `${directory}/${dealerId}/${randomUUID()}.${extensions.get(contentType)}`;
 }
 
-async function authorizePhoto(dealerId, contentType) {
+async function authorizePhoto(dealerId, contentType, directory = "vehicle-listings") {
   const { generateClientTokenFromReadWriteToken } = await import("@vercel/blob/client");
-  const pathname = photoPathname(dealerId, contentType);
+  const pathname = photoPathname(dealerId, contentType, directory);
   const token = await generateClientTokenFromReadWriteToken({
     pathname,
     allowedContentTypes: [contentType],
@@ -26,17 +26,17 @@ async function authorizePhoto(dealerId, contentType) {
   return { pathname, token };
 }
 
-async function uploadListingPhoto(dealerId, file) {
+async function uploadListingPhoto(dealerId, file, directory = "vehicle-listings") {
   const { put } = await import("@vercel/blob");
-  return put(photoPathname(dealerId, file.mimetype), file.buffer, {
+  return put(photoPathname(dealerId, file.mimetype, directory), file.buffer, {
     access: "public",
     addRandomSuffix: false,
     contentType: file.mimetype,
   });
 }
 
-async function verifyPhotos(dealerId, pathnames) {
-  const prefix = `vehicle-listings/${dealerId}/`;
+async function verifyPhotos(dealerId, pathnames, directory = "vehicle-listings") {
+  const prefix = `${directory}/${dealerId}/`;
   if (pathnames.some((pathname) =>
     !pathname.startsWith(prefix) ||
     !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.(jpg|png|webp)$/.test(pathname.slice(prefix.length))
