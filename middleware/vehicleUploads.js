@@ -1,13 +1,6 @@
 const multer = require("multer");
+const { maxImages, maxImageBytes, extensions } = require("./listingPhotos");
 
-const maxImages = 5;
-const maxImageBytes = 3 * 1024 * 1024;
-
-const imageExtensions = new Map([
-  ["image/jpeg", ".jpg"],
-  ["image/png", ".png"],
-  ["image/webp", ".webp"],
-]);
 
 const uploader = multer({
   storage: multer.memoryStorage(),
@@ -17,7 +10,7 @@ const uploader = multer({
     files: maxImages,
   },
   fileFilter(req, file, callback) {
-    if (!imageExtensions.has(file.mimetype)) {
+    if (!extensions.has(file.mimetype)) {
       const error = new Error("Only JPEG, PNG, and WebP images are allowed.");
       error.status = 400;
       return callback(error);
@@ -50,11 +43,11 @@ function upload(req, res, next) {
 async function uploadVehiclePhoto(file) {
   const { put } = await import("@vercel/blob");
 
-  return put(`vehicles/photo${imageExtensions.get(file.mimetype)}`, file.buffer, {
+  return put(`vehicles/photo.${extensions.get(file.mimetype)}`, file.buffer, {
     access: "public",
     addRandomSuffix: true,
     contentType: file.mimetype,
   });
 }
 
-module.exports = { upload, uploadVehiclePhoto };
+module.exports = { upload, uploadVehiclePhoto, parseSinglePhoto: uploader.single("image") };

@@ -8,9 +8,13 @@ const extensions = new Map([
   ["image/webp", "webp"],
 ]);
 
+function photoPathname(dealerId, contentType) {
+  return `vehicle-listings/${dealerId}/${randomUUID()}.${extensions.get(contentType)}`;
+}
+
 async function authorizePhoto(dealerId, contentType) {
   const { generateClientTokenFromReadWriteToken } = await import("@vercel/blob/client");
-  const pathname = `vehicle-listings/${dealerId}/${randomUUID()}.${extensions.get(contentType)}`;
+  const pathname = photoPathname(dealerId, contentType);
   const token = await generateClientTokenFromReadWriteToken({
     pathname,
     allowedContentTypes: [contentType],
@@ -20,6 +24,15 @@ async function authorizePhoto(dealerId, contentType) {
     allowOverwrite: false,
   });
   return { pathname, token };
+}
+
+async function uploadListingPhoto(dealerId, file) {
+  const { put } = await import("@vercel/blob");
+  return put(photoPathname(dealerId, file.mimetype), file.buffer, {
+    access: "public",
+    addRandomSuffix: false,
+    contentType: file.mimetype,
+  });
 }
 
 async function verifyPhotos(dealerId, pathnames) {
@@ -46,4 +59,4 @@ async function verifyPhotos(dealerId, pathnames) {
   }
 }
 
-module.exports = { maxImages, maxImageBytes, extensions, authorizePhoto, verifyPhotos };
+module.exports = { maxImages, maxImageBytes, extensions, authorizePhoto, uploadListingPhoto, verifyPhotos };

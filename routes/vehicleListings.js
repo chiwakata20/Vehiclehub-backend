@@ -10,8 +10,9 @@ const { updateVehicleListingStatus } = require("./updateVehicleListingStatus");
 const auth = require("../middleware/auth");
 const dealer = require("../middleware/dealer");
 const {
-  maxImages, maxImageBytes, extensions, authorizePhoto, verifyPhotos,
+  maxImages, maxImageBytes, extensions, authorizePhoto, uploadListingPhoto, verifyPhotos,
 } = require("../middleware/listingPhotos");
+const { parseSinglePhoto } = require("../middleware/vehicleUploads");
 
 const vehicleFields = "brand model category year engine_type transmission fuel_type seats images";
 const dealerFields = "name email role";
@@ -31,6 +32,25 @@ router.get("/:id", async (req, res) => {
     .populate("dealer_id", dealerFields);
   if (!listing) return res.status(404).send("Vehicle listing was not found.");
   res.send(listing);
+});
+
+router.post("/photos", auth, dealer, (req, res, next) => {
+  parseSinglePhoto(req, res, (error) => {
+    if (error?.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).send("Each vehicle image must be 3 MB or smaller.");
+    }
+    if (error?.code === "LIMIT_UNEXPECTED_FILE" || error?.code === "LIMIT_FILE_COUNT") {
+      return res.status(400).send("Send one photo in the image field per request.");
+    }
+    if (error?.status === 400) return res.status(400).send(error.message);
+    next(error);
+  });
+}, async (req, res) => {
+  if (!req.file?.size) {
+    return res.status(400).send("Send a non-empty photo in the image field.");
+  }
+  const { pathname } = await uploadListingPhoto(req.dealerId, req.file);
+  res.status(201).set("Cache-Control", "no-store").send({ pathname });
 });
 
 router.post("/photo-tokens", auth, dealer, async (req, res) => {
