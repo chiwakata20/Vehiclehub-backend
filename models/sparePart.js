@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Joi = require("joi");
 const { maxImages } = require("../middleware/listingPhotos");
+const listingStatuses = require("./listingStatuses");
 
 const sparePartSchema = new mongoose.Schema({
   dealer_id: {
@@ -65,6 +66,12 @@ const sparePartSchema = new mongoose.Schema({
     },
   ],
 
+  status: {
+    type: String,
+    enum: listingStatuses,
+    default: "pending",
+  },
+
   created_at: {
     type: Date,
     default: Date.now,
@@ -94,6 +101,7 @@ const validateSparePart = (sparePart) => {
 
     description: Joi.string().min(10).max(1000).required(),
 
+    status: Joi.string().valid(...listingStatuses),
     created_at: Joi.date(),
   });
 

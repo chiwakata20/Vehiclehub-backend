@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Joi = require("joi");
 const { maxImages } = require("../middleware/listingPhotos");
+const listingStatuses = require("./listingStatuses");
 
 const vehicleListingSchema = new mongoose.Schema({
   vehicle_id: {
@@ -53,7 +54,7 @@ const vehicleListingSchema = new mongoose.Schema({
 
   status: {
     type: String,
-    enum: ["pending", "approved", "rejected", "sold"],
+    enum: listingStatuses,
     default: "pending",
   },
 
@@ -100,12 +101,7 @@ function validateVehicleListing(listing) {
 
     description: Joi.string().min(10).max(1000).required(),
 
-    status: Joi.string().valid(
-      "pending",
-      "approved",
-      "rejected",
-      "sold"
-    ),
+    status: Joi.string().valid(...listingStatuses),
 
     created_at: Joi.date(),
   }).xor("vehicle_id", "vehicle");

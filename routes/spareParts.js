@@ -15,7 +15,8 @@ router.use(dealerPhotoUploads(photoDirectory));
 
 // GET all spare parts
 router.get("/", async (req, res) => {
-  const spareParts = await SparePart.find()
+  const filter = req.query.status === "approved" ? { status: "approved" } : {};
+  const spareParts = await SparePart.find(filter)
     .populate("dealer_id", "name email role")
     .populate("category_id", "name")
     .sort("-created_at");
@@ -47,7 +48,7 @@ async function saveSparePart(req, res) {
   const { error, value } = validate(req.body ?? {});
   if (error) return res.status(400).send(error.details[0].message);
 
-  const { dealer_id, images, created_at, ...data } = value;
+  const { dealer_id, images, created_at, status, ...data } = value;
   if (dealer_id && dealer_id.toLowerCase() !== req.dealerId) {
     return res.status(403).send("You can only save spare parts for your own account.");
   }
@@ -67,6 +68,7 @@ async function saveSparePart(req, res) {
     if (!data.images) return res.status(400).send("Every photo must be uploaded by your dealer account.");
   }
 
+  data.status = isUpdate && status === "sold" ? "sold" : "pending";
   const sparePart = isUpdate
     ? await SparePart.findOneAndUpdate({ _id: req.params.id, dealer_id: req.dealerId }, data, {
         returnDocument: "after", runValidators: true,
