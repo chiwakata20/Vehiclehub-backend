@@ -20,6 +20,8 @@ const sparePartVehicleSchema = new mongoose.Schema({
   },
 });
 
+sparePartVehicleSchema.index({ spare_part_id: 1, vehicle_id: 1 }, { unique: true });
+
 const SparePartVehicle = mongoose.model(
   "SparePartVehicle",
   sparePartVehicleSchema

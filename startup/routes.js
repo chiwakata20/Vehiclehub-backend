@@ -14,6 +14,7 @@ const orderItems = require("../routes/orderItems.js");
 const payments = require("../routes/payments.js");
 const vehicleListings = require("../routes/vehicleListings");
 const spareParts = require("../routes/spareParts");
+const sparePartVehicles = require("../routes/sparePartVehicles");
 const vehicleHires = require("../routes/vehicleHires");
 const vehicleHireBookings = require("../routes/vehicleHireBookings");
 const categories = require("../routes/categories");
@@ -34,6 +35,7 @@ module.exports = function (app) {
   app.use("/api/auth", auth);
   app.use("/api/admin", admin);
   app.use("/api/spareParts", spareParts);
+  app.use("/api/sparePartVehicles", sparePartVehicles);
   app.use("/api/vehicles", vehicles);
   app.use("/api/carts", carts);
   app.use("/api/cartItems", cartItems);
