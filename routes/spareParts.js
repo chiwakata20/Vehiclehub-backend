@@ -4,10 +4,12 @@ const router = express.Router();
 const { SparePart, validate } = require("../models/sparePart");
 const { isObjectIdOrHexString } = require("mongoose");
 const auth = require("../middleware/auth");
+const admin = require("../middleware/admin");
 const dealer = require("../middleware/dealer");
 const { Category } = require("../models/category");
 const { verifyPhotos } = require("../middleware/listingPhotos");
 const dealerPhotoUploads = require("./dealerPhotoUploads");
+const { updateSparePartStatus } = require("./updateVehicleListingStatus");
 
 const photoDirectory = "spare-parts";
 router.use(dealerPhotoUploads(photoDirectory));
@@ -80,6 +82,7 @@ async function saveSparePart(req, res) {
 
 router.post("/", auth, dealer, saveSparePart);
 router.put("/:id", auth, dealer, saveSparePart);
+router.patch("/:id/status", auth, admin, updateSparePartStatus);
 
 // DELETE spare part
 router.delete("/:id", async (req, res) => {
