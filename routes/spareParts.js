@@ -28,8 +28,17 @@ router.get("/", async (req, res) => {
 
 
 
+router.get("/mine", auth, dealer, async (req, res) => {
+  const parts = await SparePart.find({ dealer_id: req.dealerId })
+    .populate("category_id", "name")
+    .sort("-created_at");
+  res.set("Cache-Control", "private, no-store").send(parts);
+});
+
+
 // GET single spare part by ID
 router.get("/:id", async (req, res) => {
+  if (!isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
   const sparePart = await SparePart.findById(req.params.id)
     .populate("dealer_id", "name email role")
     .populate("category_id", "name");
