@@ -7,6 +7,20 @@ const { Vehicle } = require("../models/vehicle");
 
 const router = express.Router();
 
+router.get("/", async (req, res) => {
+  const links = await SparePartVehicle.find()
+    .populate({
+      path: "spare_part_id",
+      match: { status: "approved" },
+      select: "name brand category_id price stock images status",
+    })
+    .populate("vehicle_id", "brand model year images")
+    .sort("-created_at")
+    .lean();
+
+  res.send(links.filter(link => link.spare_part_id && link.vehicle_id));
+});
+
 router.post("/", auth, dealer, async (req, res) => {
   if (!req.is("application/json")) return res.status(415).send("Send the compatibility pair as JSON.");
   const { error, value } = validate(req.body ?? {});
